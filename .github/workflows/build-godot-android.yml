@@ -58,8 +58,13 @@ jobs:
           unzip -q -o "$HOME/.local/share/godot/export_templates/${TEMPLATE_DIR_NAME}/android_source.zip" -d android/build/
           echo "${TEMPLATE_DIR_NAME}" > android/.build_version
           # Copy custom Nano Banana adaptive launcher icons!
+          ls -la android/build/
+          mkdir -p android/build/res
           if [ -d android_res ]; then
             cp -r android_res/* android/build/res/
+            if [ -d android/build/src/main/res ]; then
+              cp -r android_res/* android/build/src/main/res/
+            fi
             echo "Installed custom Nano Banana adaptive icons!"
           fi
           # Ensure Godot Android uses preinstalled SDK & configure debug keystore
@@ -73,15 +78,16 @@ jobs:
           # Remove any restrictive Vulkan-only feature tag so ALL Android 7-16 devices can install!
           python3 - << 'PY'
           import pathlib, re
-          mf = pathlib.Path("android/build/AndroidManifest.xml")
-          if mf.exists():
+          for mf in pathlib.Path("android/build").rglob("AndroidManifest.xml"):
               t = mf.read_text()
-              t = re.sub(r'<uses-feature[^>]*vulkan[^>]*/>', '', t)
-              mf.write_text(t)
-          # Add edge-swipe gesture exclusion to GodotApp if Java source exists
-          for app_kt in pathlib.Path("android/build/src").rglob("GodotApp.java"):
+              if "vulkan" in t.lower():
+                  t = re.sub(r'<uses-feature[^>]*vulkan[^>]*/>', '', t, flags=re.I)
+                  mf.write_text(t)
+                  print("Cleaned vulkan feature in", mf)
+          # Add edge-swipe gesture exclusion to GodotApp if Java/Kotlin source exists
+          for app_kt in list(pathlib.Path("android/build").rglob("GodotApp.java")) + list(pathlib.Path("android/build").rglob("GodotApp.kt")):
               s = app_kt.read_text()
-              if "systemGestureExclusionRects" not in s and "onCreate(" in s:
+              if "systemGestureExclusionRects" not in s and app_kt.suffix == ".java" and "onCreate(" in s:
                   s = s.replace(
                       "import android.os.Bundle;",
                       "import android.os.Bundle;\nimport android.graphics.Rect;\nimport android.os.Build;\nimport java.util.Arrays;"
