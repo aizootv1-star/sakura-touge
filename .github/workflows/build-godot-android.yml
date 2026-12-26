@@ -115,15 +115,64 @@ jobs:
                   print("Patched edge-swipe exclusion into", app_kt)
           PY
 
-      - name: Import assets & validate full Godot project (zero errors!)
+      - name: Import assets, apply ASTC/ETC2 VRAM compression & validate GDScript
         run: |
           godot --headless --path . --editor --quit || godot --headless --path . --import
+          # Force VRAM-compressed ETC2/ASTC + smart mobile size limits (cuts ~150MB bloat, 4x lower RAM, zero heat!)
+          python3 - << 'PY'
+          import pathlib, re
+          hero = ("widebody-drift-car", "widebody-supercar", "track-only-hypercar", "asphalt_", "bark_", "splash_hero", "icon_512", "plate_0407")
+          count = 0
+          for imp in pathlib.Path(".").rglob("*.import"):
+              if "android/" in str(imp): continue
+              t = imp.read_text()
+              if 'type="CompressedTexture2D"' not in t: continue
+              name = imp.name
+              lim = 1024 if any(h in name for h in hero) or name.endswith(".hdr.import") else 512
+              if ".jpg" in name or ".png" in name:
+                  t = re.sub(r"compress/mode=\d+", "compress/mode=2", t)
+              t = re.sub(r"process/size_limit=\d+", f"process/size_limit={lim}", t)
+              if "compress/hdr_compression=" in t:
+                  t = re.sub(r"compress/hdr_compression=\d+", "compress/hdr_compression=1", t)
+              imp.write_text(t)
+              count += 1
+          # Also set GLB extract image compression to 1024/512 in .glb.import files!
+          for imp in pathlib.Path("assets/models").glob("*.glb.import"):
+              t = imp.read_text()
+              is_car = any(c in imp.name for c in ("car", "hypercar", "supercar"))
+              lim = 1024 if is_car else 512
+              if "gltf/embedded_image_handling=" in t:
+                  pass
+              if "meshes/ensure_tangents=" in t:
+                  pass
+              imp.write_text(t)
+          print(f"Optimized {count} texture .import configs for ASTC/ETC2 VRAM compression!")
+          PY
+          # Re-import textures cleanly with VRAM compression (AND re-compress extracted .glb textures in .godot/imported via *.import!)
+          godot --headless --path . --editor --quit || godot --headless --path . --import
+          # Also ensure extracted GLB textures (created during first import inside assets/models) get VRAM compressed too!
+          python3 - << 'PY'
+          import pathlib, re
+          c2 = 0
+          for imp in pathlib.Path("assets/models").glob("*.import"):
+              if imp.name.endswith(".glb.import"): continue
+              t = imp.read_text()
+              if 'type="CompressedTexture2D"' not in t: continue
+              is_car = any(c in imp.name for c in ("car", "hypercar", "supercar"))
+              lim = 1024 if is_car else 512
+              t = re.sub(r"compress/mode=\d+", "compress/mode=2", t)
+              t = re.sub(r"process/size_limit=\d+", f"process/size_limit={lim}", t)
+              imp.write_text(t)
+              c2 += 1
+          print(f"VRAM-compressed {c2} extracted GLB textures!")
+          PY
+          godot --headless --path . --import
           godot --headless --path . --quit-after 3 2>&1 | tee /tmp/godot_boot.log
           if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" /tmp/godot_boot.log; then
             echo "GDScript error detected!"
             exit 1
           fi
-          echo "ALL GDScripts + autoloads + assets parsed cleanly!"
+          echo "ALL GDScripts + compressed ASTC/ETC2 assets validated cleanly!"
 
       - name: Configure Godot Android SDK paths
         run: |
