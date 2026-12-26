@@ -833,8 +833,9 @@ func _process(dt: float) -> void:
 func _check_checkpoints() -> void:
 	var target_idx := track.checkpoints[next_cp % track.checkpoints.size()]
 	var cp_pt := track.get_point(target_idx)
-	var dx := car.global_position.x - cp_pt["pos"].x
-	var dz := car.global_position.z - cp_pt["pos"].z
+	var cp_pos: Vector3 = cp_pt["pos"]
+	var dx: float = car.global_position.x - cp_pos.x
+	var dz: float = car.global_position.z - cp_pos.z
 	if dx * dx + dz * dz < 144.0: # generous 12m Torii archway capture!
 		AudioManager.play_sfx("checkpoint")
 		car.add_boost(18.0)

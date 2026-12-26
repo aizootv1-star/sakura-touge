@@ -108,9 +108,10 @@ func get_nearest(world_pos: Vector3, hint_idx: int = -1) -> Dictionary:
 	if hint_idx >= 0:
 		for off in range(-28, 29):
 			var i := ((hint_idx + off) % n + n) % n
-			var dx := world_pos.x - points[i]["pos"].x
-			var dz := world_pos.z - points[i]["pos"].z
-			var d2 := dx * dx + dz * dz
+			var ppos: Vector3 = points[i]["pos"]
+			var dx: float = world_pos.x - ppos.x
+			var dz: float = world_pos.z - ppos.z
+			var d2: float = dx * dx + dz * dz
 			if d2 < best_d2:
 				best_d2 = d2
 				best_i = i
@@ -119,15 +120,18 @@ func get_nearest(world_pos: Vector3, hint_idx: int = -1) -> Dictionary:
 			hint_idx = -1
 	if hint_idx < 0:
 		for i in range(n):
-			var dx := world_pos.x - points[i]["pos"].x
-			var dz := world_pos.z - points[i]["pos"].z
-			var d2 := dx * dx + dz * dz
+			var ppos2: Vector3 = points[i]["pos"]
+			var dx: float = world_pos.x - ppos2.x
+			var dz: float = world_pos.z - ppos2.z
+			var d2: float = dx * dx + dz * dz
 			if d2 < best_d2:
 				best_d2 = d2
 				best_i = i
 	var pt := points[best_i]
-	var delta := world_pos - pt["pos"]
-	var lateral := delta.dot(pt["right"])
+	var pt_pos: Vector3 = pt["pos"]
+	var pt_right: Vector3 = pt["right"]
+	var delta: Vector3 = world_pos - pt_pos
+	var lateral: float = delta.dot(pt_right)
 	return {
 		"idx": best_i,
 		"pt": pt,
@@ -310,7 +314,8 @@ func _build_sakura_forest() -> void:
 			base_pos.y += (2.1 if side < 0 else -0.6) if off > 12.0 else 0.0
 			var sc := rng.randf_range(0.88, 1.38)
 			var yaw := rng.randf_range(0.0, TAU)
-			var lean := (pt["right"] * (-side * rng.randf_range(0.18, 0.34))) # arches beautifully OVER the road!
+			var pt_r: Vector3 = pt["right"]
+			var lean: Vector3 = pt_r * (-side * rng.randf_range(0.18, 0.34)) # arches beautifully OVER the road!
 			var basis_t := Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc * rng.randf_range(0.95, 1.18), sc))
 			trunk_xf.append(Transform3D(basis_t, base_pos - Vector3(0, 0.25, 0)))
 
@@ -490,7 +495,8 @@ func _build_cc0_landmarks() -> void:
 	# 7. Iconic Japanese Tea House beside Start/Finish straight!
 	var p_start := get_point(4)
 	var th_pos: Vector3 = p_start["pos"] + p_start["right"] * (ROAD_WIDTH * 0.5 + 11.5)
-	var th_b := Basis(Vector3.UP, atan2(p_start["right"].x, p_start["right"].z) + PI).scaled(Vector3.ONE * 5.2)
+	var p_sr: Vector3 = p_start["right"]
+	var th_b := Basis(Vector3.UP, atan2(p_sr.x, p_sr.z) + PI).scaled(Vector3.ONE * 5.2)
 	_spawn_mm("res://assets/models/japanese-tea-house.glb", [Transform3D(th_b, th_pos + Vector3(0.0, 3.4, 0.0))])
 
 func _build_collectibles() -> void:
@@ -545,7 +551,8 @@ func _build_collectibles() -> void:
 		var pm := MeshInstance3D.new()
 		pm.mesh = pad_mesh
 		pm.material_override = pad_mat
-		var yaw := atan2(pt["fwd"].x, pt["fwd"].z)
+		var p_fwd: Vector3 = pt["fwd"]
+		var yaw: float = atan2(p_fwd.x, p_fwd.z)
 		pm.transform = Transform3D(Basis(Vector3.UP, yaw), pt["pos"] + Vector3(0.0, 0.07, 0.0))
 		pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(pm)

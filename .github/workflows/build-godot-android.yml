@@ -113,16 +113,15 @@ jobs:
                   print("Patched edge-swipe exclusion into", app_kt)
           PY
 
-      - name: Import assets & validate GDScript (zero parse errors gate!)
+      - name: Import assets & validate full Godot project (zero errors!)
         run: |
           godot --headless --path . --editor --quit || godot --headless --path . --import
-          godot --headless --path . --check-only --script res://scripts/autoload/save_data.gd
-          godot --headless --path . --check-only --script res://scripts/autoload/audio_manager.gd
-          godot --headless --path . --check-only --script res://scripts/track_builder.gd
-          godot --headless --path . --check-only --script res://scripts/car_controller.gd
-          godot --headless --path . --check-only --script res://scripts/chase_camera.gd
-          godot --headless --path . --check-only --script res://scripts/minimap.gd
-          godot --headless --path . --check-only --script res://scripts/main.gd
+          godot --headless --path . --quit-after 3 2>&1 | tee /tmp/godot_boot.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" /tmp/godot_boot.log; then
+            echo "GDScript error detected!"
+            exit 1
+          fi
+          echo "ALL GDScripts + autoloads + assets parsed cleanly!"
 
       - name: Configure Godot Android SDK paths
         run: |
