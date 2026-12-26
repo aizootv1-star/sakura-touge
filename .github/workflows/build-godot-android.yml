@@ -58,6 +58,7 @@ jobs:
           unzip -q -o "$HOME/.local/share/godot/export_templates/${TEMPLATE_DIR_NAME}/android_source.zip" -d android/build/
           echo "${TEMPLATE_DIR_NAME}" > android/.build_version
           # Copy custom Nano Banana adaptive launcher icons!
+          touch android/.gdignore
           ls -la android/build/
           mkdir -p android/build/res
           if [ -d android_res ]; then
@@ -67,6 +68,7 @@ jobs:
             fi
             echo "Installed custom Nano Banana adaptive icons!"
           fi
+          find android/build -name '*.import' -delete || true
           # Ensure Godot Android uses preinstalled SDK & configure debug keystore
           mkdir -p "$HOME/.android"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
