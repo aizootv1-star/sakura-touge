@@ -139,10 +139,26 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Export Native Android Debug/Test APK (direct phone install!)
+      - name: Export Optimized Release Android APK (slim, fast, direct phone install!)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p builds
-          godot --headless --path . --verbose --export-debug "AndroidAPK" builds/sakura-touge-v1.0.0.apk
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$HOME/.android/release.keystore"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$HOME/.android/release.keystore"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$KEY_ALIAS"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KEY_PASS"
+          else
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$HOME/.android/debug.keystore"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_USER="androiddebugkey"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="android"
+          fi
+          godot --headless --path . --export-release "AndroidAPK" builds/sakura-touge-v1.0.0.apk
+          unzip -l builds/sakura-touge-v1.0.0.apk | sort -k1 -n | tail -n 15
           ls -lh builds/
 
       - name: Export Play Store Android App Bundle (.aab)
@@ -153,14 +169,15 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$HOME/.android/release.keystore"
             export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$HOME/.android/release.keystore"
             export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$KEY_ALIAS"
-            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KEYSTORE_PASS"
-            godot --headless --path . --export-release "AndroidAAB" builds/sakura-touge-playstore-v1.0.0.aab
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KEY_PASS"
           else
-            godot --headless --path . --export-debug "AndroidAAB" builds/sakura-touge-playstore-v1.0.0.aab
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$HOME/.android/debug.keystore"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_USER="androiddebugkey"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="android"
           fi
+          godot --headless --path . --export-release "AndroidAAB" builds/sakura-touge-playstore-v1.0.0.aab
           ls -lh builds/
 
       - uses: actions/upload-artifact@v4
