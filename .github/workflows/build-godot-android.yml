@@ -1,0 +1,172 @@
+name: Build SAKURA TOUGE Native Android (Godot 4.8)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: "4.8-stable"
+      TEMPLATE_DIR_NAME: "4.8.stable"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android SDK 36 (API 24-36, 16KB aligned)
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMGR="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n1)"
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" || \
+            "$SDKMGR" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Download Godot 4.8-stable headless & official Android export templates
+        run: |
+          curl -fSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot_bin
+          GODOT_EXE="$(find /tmp/godot_bin -type f -name 'Godot_v*' | head -n1)"
+          sudo mv "$GODOT_EXE" /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+          godot --version
+
+          curl -fSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates/${TEMPLATE_DIR_NAME}"
+          unzip -q /tmp/templates.tpz -d /tmp/tpl
+          mv /tmp/tpl/templates/* "$HOME/.local/share/godot/export_templates/${TEMPLATE_DIR_NAME}/"
+          rm -f /tmp/godot.zip /tmp/templates.tpz
+
+      - name: Prepare Gradle Android build template & custom launcher icons
+        run: |
+          mkdir -p android/build
+          unzip -q -o "$HOME/.local/share/godot/export_templates/${TEMPLATE_DIR_NAME}/android_source.zip" -d android/build/
+          echo "${TEMPLATE_DIR_NAME}" > android/.build_version
+          # Copy custom Nano Banana adaptive launcher icons!
+          if [ -d android_res ]; then
+            cp -r android_res/* android/build/res/
+            echo "Installed custom Nano Banana adaptive icons!"
+          fi
+          # Ensure Godot Android uses preinstalled SDK & configure debug keystore
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkey -v -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          # Remove any restrictive Vulkan-only feature tag so ALL Android 7-16 devices can install!
+          python3 - << 'PY'
+          import pathlib, re
+          mf = pathlib.Path("android/build/AndroidManifest.xml")
+          if mf.exists():
+              t = mf.read_text()
+              t = re.sub(r'<uses-feature[^>]*vulkan[^>]*/>', '', t)
+              mf.write_text(t)
+          # Add edge-swipe gesture exclusion to GodotApp if Java source exists
+          for app_kt in pathlib.Path("android/build/src").rglob("GodotApp.java"):
+              s = app_kt.read_text()
+              if "systemGestureExclusionRects" not in s and "onCreate(" in s:
+                  s = s.replace(
+                      "import android.os.Bundle;",
+                      "import android.os.Bundle;\nimport android.graphics.Rect;\nimport android.os.Build;\nimport java.util.Arrays;"
+                  )
+                  patch = """
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      getWindow().getDecorView().post(() -> {
+                          android.view.View dv = getWindow().getDecorView();
+                          int h = dv.getHeight();
+                          int w = dv.getWidth();
+                          if (h > 0 && w > 0) {
+                              int ex = (int)(48 * getResources().getDisplayMetrics().density);
+                              dv.setSystemGestureExclusionRects(Arrays.asList(
+                                  new Rect(0, h / 2, ex, h),
+                                  new Rect(w - ex, h / 2, w, h)
+                              ));
+                          }
+                      });
+                  }
+                  """
+                  s = re.sub(r'(super\.onCreate\([^)]*\);)', r'\1' + patch, s, count=1)
+                  app_kt.write_text(s)
+                  print("Patched edge-swipe exclusion into", app_kt)
+          PY
+
+      - name: Import assets & validate GDScript (zero parse errors gate!)
+        run: |
+          godot --headless --path . --editor --quit || godot --headless --path . --import
+          godot --headless --path . --check-only --script res://scripts/autoload/save_data.gd
+          godot --headless --path . --check-only --script res://scripts/autoload/audio_manager.gd
+          godot --headless --path . --check-only --script res://scripts/track_builder.gd
+          godot --headless --path . --check-only --script res://scripts/car_controller.gd
+          godot --headless --path . --check-only --script res://scripts/chase_camera.gd
+          godot --headless --path . --check-only --script res://scripts/minimap.gd
+          godot --headless --path . --check-only --script res://scripts/main.gd
+
+      - name: Configure Godot Android SDK paths
+        run: |
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.8.tres" << EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_SDK_ROOT}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${HOME}/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Export Native Android Debug/Test APK (direct phone install!)
+        run: |
+          mkdir -p builds
+          godot --headless --path . --verbose --export-debug "AndroidAPK" builds/sakura-touge-v1.0.0.apk
+          ls -lh builds/
+
+      - name: Export Play Store Android App Bundle (.aab)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$HOME/.android/release.keystore"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$HOME/.android/release.keystore"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$KEY_ALIAS"
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KEYSTORE_PASS"
+            godot --headless --path . --export-release "AndroidAAB" builds/sakura-touge-playstore-v1.0.0.aab
+          else
+            godot --headless --path . --export-debug "AndroidAAB" builds/sakura-touge-playstore-v1.0.0.aab
+          fi
+          ls -lh builds/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sakura-touge-native-android
+          path: builds/*
+
+      - name: Publish GitHub Release for fast mobile download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.release_tag || 'v1.0.0' }}"
+          gh release delete "$TAG" -y || true
+          gh release create "$TAG" builds/* \
+            --title "SAKURA TOUGE Native Android ($TAG)" \
+            --notes "100% original Godot 4.8-stable native Android drift game (API 24-36, 16KB aligned, GLES3 compatibility across ALL Android versions, PolyHaven CC0 PBR + HDRIs, 3 CC0 widebody/hyper cars with Plate 0407, Ghost-of-Tsushima-style Sakura canopy, 3D braking racing line, turn alerts, sky Torii beacon, 1-Tap PLAY, Easy Kid Controls + Auto-Lane + LANE Reset, 30/60/90 FPS thermal lock, edge-swipe gesture lock + EXIT button, offline multi-layer Vorbis audio + 124 BPM beat)."

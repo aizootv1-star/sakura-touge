@@ -1,0 +1,12 @@
+Proprietary Copyright Notice — SAKURA TOUGE
+
+Copyright (c) 2026 SAKURA TOUGE Publisher. All rights reserved.
+
+All original source code (GDScript, shaders, scene design, audio synthesis,
+game mechanics, and branding) in this repository is owned by the publisher.
+
+Third-Party Components:
+- Godot Engine 4.8-stable — MIT License (https://godotengine.org/license)
+- Environment PBR Textures & HDRIs — Poly Haven (CC0 1.0 Public Domain)
+- 3D Models (cars, sakura/maple/pine trees, torii gate, lanterns, rocks) —
+  CC0 1.0 Universal Public Domain (no attribution required)
